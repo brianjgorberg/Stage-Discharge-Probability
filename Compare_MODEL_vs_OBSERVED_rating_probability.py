@@ -44,11 +44,11 @@ PLOT_SETTINGS = {
     "breakpoint_color": "#303030",
     "breakpoint_linewidth": 1.2,
     "breakpoint_alpha": 0.9,
-    "breakpoint_fontsize": 9,
+    "breakpoint_fontsize": 7,
     "breakpoint_fontweight": "bold",
     "breakpoint_label_y": 0.97,
     "breakpoint_label_rotation": 0,
-    "breakpoint_label_offset": 0.15,
+    "breakpoint_label_offset": 0.0,
 
     "x_tick_interval": 2,
     "y_tick_interval": 5000,
@@ -826,7 +826,7 @@ def plot_rating_curve_with_gssha(
                 ax.text(
                     bp + cfg["breakpoint_label_offset"],
                     cfg["breakpoint_label_y"],
-                    f"{bp:.2f} ft ({bp_m:.2f} m)",
+                    f"{bp:.2f} ft\n({bp_m:.2f} m)",
                     transform=ax.get_xaxis_transform(),
                     rotation=cfg["breakpoint_label_rotation"],
                     fontsize=cfg["breakpoint_fontsize"],
