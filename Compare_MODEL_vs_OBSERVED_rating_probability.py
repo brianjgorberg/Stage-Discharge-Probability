@@ -76,7 +76,8 @@ PLOT_SETTINGS = {
 def get_stage_flows(
     rating_curve_df,
     max_stage,
-    increment=1
+    increment=1,
+    discharge_col="median_cfs"
 ):
 
     # --------------------------------------------------------
@@ -84,7 +85,7 @@ def get_stage_flows(
     # --------------------------------------------------------
 
     rating_curve = (
-        rating_curve_df[["stage_ft", "median_cfs"]]
+        rating_curve_df[["stage_ft", discharge_col]]
         .copy()
         .dropna()
         .sort_values("stage_ft")
@@ -103,7 +104,6 @@ def get_stage_flows(
 
     min_stage = rating_curve["stage_ft"].min()
 
-    # Round up to nearest increment
     start_stage = np.ceil(min_stage / increment) * increment
 
     if max_stage > rating_curve["stage_ft"].max():
@@ -133,7 +133,7 @@ def get_stage_flows(
     flows_cfs = np.interp(
         stages,
         rating_curve["stage_ft"],
-        rating_curve["median_cfs"]
+        rating_curve[discharge_col]
     )
 
     # --------------------------------------------------------
@@ -149,118 +149,13 @@ def get_stage_flows(
     return stage_flows
 
 
-def get_gssha_rating_curve(
-    model_results_dir,
-    tail_records=120
-):
-
-    model_results_dir = Path(model_results_dir)
-
-    # --------------------------------------------------------
-    # INITIALIZE
-    # --------------------------------------------------------
-
-    ows_files = {}
-    steady_state_WSE = {}
-    results = []
-
-    # --------------------------------------------------------
-    # READ ALL OWS FILES
-    # --------------------------------------------------------
-
-    for filepath in sorted(model_results_dir.glob("*.ows")):
-
-        # Extract discharge from filename
-        # Example: m-24438-0.0375.ows -> 24438 cfs
-
-        match = re.search(
-            r"m-(\d+)-",
-            filepath.name
-        )
-
-        if match is None:
-            print(f"Skipping: {filepath.name}")
-            continue
-
-        flow_cfs = int(match.group(1))
-
-        # ----------------------------------------------------
-        # READ GSSHA WATER SURFACE ELEVATION
-        # ----------------------------------------------------
-
-        df = pd.read_csv(
-            filepath,
-            sep=r"\s+",
-            header=None,
-            names=["time", "WSE_m"]
-        )
-
-        df["WSE_m"] = pd.to_numeric(
-            df["WSE_m"],
-            errors="coerce"
-        )
-
-        df = df.dropna(subset=["WSE_m"])
-
-        if df.empty:
-            print(f"No valid WSE: {filepath.name}")
-            continue
-
-        # Store full time series
-        ows_files[filepath.name] = df
-
-        # ----------------------------------------------------
-        # CALCULATE STEADY-STATE WSE
-        # ----------------------------------------------------
-
-        height_m = (
-            df["WSE_m"]
-            .tail(tail_records)
-            .mean()
-        )
-
-        steady_state_WSE[filepath.name] = height_m
-
-        # ----------------------------------------------------
-        # STORE RATING CURVE RESULTS
-        # ----------------------------------------------------
-
-        results.append({
-            "flow_cfs": flow_cfs,
-            "GSSHA_height_m": height_m
-        })
-
-    # --------------------------------------------------------
-    # CREATE RATING CURVE DATAFRAME
-    # --------------------------------------------------------
-
-    if results:
-
-        gssha_rating_curve = (
-            pd.DataFrame(results)
-            .sort_values("flow_cfs")
-            .reset_index(drop=True)
-        )
-
-    else:
-
-        gssha_rating_curve = pd.DataFrame(
-            columns=[
-                "flow_cfs",
-                "GSSHA_height_m"
-            ]
-        )
-
-        print("WARNING: No valid OWS files found.")
-
-    return gssha_rating_curve, steady_state_WSE, ows_files
-
 
 def get_gssha_rating_curve(
     model_results_dir,
     tail_records=120,
     offset_m=0.0,
-    increment=1
+    increment=1,
+    ows_column=1
 ):
 
     model_results_dir = Path(model_results_dir)
@@ -275,6 +170,9 @@ def get_gssha_rating_curve(
     if increment <= 0:
         raise ValueError("increment must be positive.")
 
+    if ows_column < 1:
+        raise ValueError("ows_column must be at least 1.")
+
     # ========================================================
     # READ GSSHA FILES
     # ========================================================
@@ -288,12 +186,24 @@ def get_gssha_rating_curve(
 
         flow_cfs = int(match.group(1))
 
-        df = pd.read_csv(
+        # Read all columns
+        raw_df = pd.read_csv(
             filepath,
             sep=r"\s+",
-            header=None,
-            names=["time", "WSE_m"]
+            header=None
         )
+
+        # Check that the selected column exists
+        if ows_column >= raw_df.shape[1]:
+            raise ValueError(
+                f"{filepath.name} contains "
+                f"{raw_df.shape[1]} columns. "
+                f"Cannot select ows_column={ows_column}."
+            )
+
+        # Extract time and selected WSE column
+        df = raw_df.iloc[:, [0, ows_column]].copy()
+        df.columns = ["time", "WSE_m"]
 
         df["WSE_m"] = pd.to_numeric(
             df["WSE_m"],
